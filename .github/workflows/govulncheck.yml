@@ -1,0 +1,34 @@
+name: govulncheck
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  govulncheck:
+    name: govulncheck
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.27.3'
+          check-latest: true
+
+      - name: Set up mise
+        uses: jdx/mise-action@v5.2.4
+        with:
+          version: 2026.10.17 # pinned; bump by hand
+
+      - name: govulncheck
+        run: mise run vuln
