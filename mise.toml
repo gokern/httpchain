@@ -3,6 +3,10 @@
 # The Go version is deliberately not pinned here: go.mod already declares the
 # minimum supported version and CI reads it. Everything go.mod cannot express
 # lives in [tools]. Bump these by hand — Dependabot does not read this file.
+#
+# CI caches the installed tools under a key hashed from this file. Every job that
+# saves that cache must build with the same Go, because govulncheck is built from
+# source and cannot load a newer standard library than the one it was built with.
 
 [tools]
 golangci-lint = "2.15.0"
