@@ -15,10 +15,12 @@ import (
 
 type report struct {
 	errs []error
+	reqs []*http.Request
 	ctxs []context.Context
 }
 
-func (r *report) fn(ctx context.Context, err error) {
+func (r *report) fn(ctx context.Context, req *http.Request, err error) {
+	r.reqs = append(r.reqs, req)
 	r.ctxs = append(r.ctxs, ctx)
 	r.errs = append(r.errs, err)
 }
@@ -50,7 +52,8 @@ func TestRecovery_ReportsOnceAndAnswers(t *testing.T) {
 	caught, ok := panics.As(got.errs[0])
 	require.True(t, ok, "the report carries the panic and its stack")
 	assert.Equal(t, "boom", caught.Value)
-	assert.Contains(t, got.errs[0].Error(), "GET")
+	require.Len(t, got.reqs, 1)
+	assert.Equal(t, http.MethodGet, got.reqs[0].Method, "the report gets the request")
 }
 
 func TestRecovery_RespondSeesTheRequest(t *testing.T) {
@@ -177,7 +180,7 @@ func TestRecovery_ReporterFailureDoesNotReplaceTheAnswer(t *testing.T) {
 	t.Parallel()
 
 	mw, err := httpchain.Recovery(
-		func(context.Context, error) { panic("reporter down") },
+		func(context.Context, *http.Request, error) { panic("reporter down") },
 		respondProblem,
 	)
 	require.NoError(t, err)
@@ -212,7 +215,7 @@ func TestRecovery_RejectsMissingParts(t *testing.T) {
 	_, err := httpchain.Recovery(nil, respondProblem)
 	require.ErrorIs(t, err, httpchain.ErrInvalidConfig)
 
-	_, err = httpchain.Recovery(func(context.Context, error) {}, nil)
+	_, err = httpchain.Recovery(func(context.Context, *http.Request, error) {}, nil)
 	require.ErrorIs(t, err, httpchain.ErrInvalidConfig)
 
 	assert.NotErrorIs(t, err, http.ErrAbortHandler)

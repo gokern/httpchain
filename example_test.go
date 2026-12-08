@@ -115,7 +115,9 @@ func ExampleAdmission() {
 }
 
 func ExampleRecovery() {
-	report := func(_ context.Context, err error) { fmt.Println("reported:", err != nil) }
+	report := func(_ context.Context, r *http.Request, err error) {
+		fmt.Println("reported:", r.Method, err != nil)
+	}
 	respond := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 		_, _ = io.WriteString(w, "internal error")
@@ -133,7 +135,7 @@ func ExampleRecovery() {
 
 	fmt.Println(rec.Code, rec.Body.String())
 	// Output:
-	// reported: true
+	// reported: GET true
 	// 500 internal error
 }
 
@@ -172,7 +174,7 @@ func Example() {
 	)
 	budget, _ := httpchain.Budget(10 * time.Second)
 	recovery, _ := httpchain.Recovery(
-		func(context.Context, error) {},
+		func(context.Context, *http.Request, error) {},
 		http.HandlerFunc(
 			func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusInternalServerError) },
 		),
