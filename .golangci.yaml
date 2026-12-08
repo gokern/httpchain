@@ -83,6 +83,10 @@ linters:
         - fn
         - i
         - ok
+        - r
+        - w
+        - tt
+        - mw
   exclusions:
     rules:
       - path: _test\.go

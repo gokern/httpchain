@@ -38,6 +38,12 @@ jobs:
         uses: jdx/mise-action@v5.2.4
         with:
           version: 2026.10.17 # pinned; bump by hand
+          # This job builds with the Go version go.mod declares, which is older
+          # than the one the lint and govulncheck jobs use. A tool built here
+          # and saved to the shared cache would be restored there, and a
+          # govulncheck built with an older Go cannot load a newer standard
+          # library.
+          cache: false
 
       - name: Download modules
         run: go mod download
