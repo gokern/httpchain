@@ -80,6 +80,62 @@ func TestRequestLogger_ServerErrorsStayInfo(t *testing.T) {
 	assert.InDelta(t, float64(http.StatusInternalServerError), line["status"], 0)
 }
 
+func TestRequestLogger_WithLevelChoosesPerStatus(t *testing.T) {
+	t.Parallel()
+
+	level := httpchain.WithLevel(func(status int) zerolog.Level {
+		if status >= http.StatusInternalServerError {
+			return zerolog.ErrorLevel
+		}
+
+		return zerolog.InfoLevel
+	})
+
+	for status, want := range map[int]string{http.StatusNoContent: "info", http.StatusBadGateway: "error"} {
+		var out bytes.Buffer
+
+		handler := httpchain.RequestLogger(zerolog.New(&out), level)(http.HandlerFunc(
+			func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(status) }))
+		handler.ServeHTTP(
+			httptest.NewRecorder(),
+			httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil),
+		)
+
+		var line map[string]any
+		require.NoError(t, json.Unmarshal(out.Bytes(), &line))
+		assert.Equal(t, want, line["level"], "status %d", status)
+	}
+}
+
+func TestRequestLogger_WithLevelSeesTheImplicit200AndNilKeepsTheDefault(t *testing.T) {
+	t.Parallel()
+
+	var seen int
+
+	var out bytes.Buffer
+
+	handler := httpchain.RequestLogger(
+		zerolog.New(&out),
+		httpchain.WithLevel(nil),
+		httpchain.WithLevel(
+			func(status int) zerolog.Level {
+				seen = status
+
+				return zerolog.WarnLevel
+			}),
+		httpchain.WithLevel(nil),
+	)(
+		http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
+	)
+	handler.ServeHTTP(
+		httptest.NewRecorder(),
+		httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil),
+	)
+
+	assert.Equal(t, http.StatusOK, seen)
+	assert.Contains(t, out.String(), `"level":"warn"`)
+}
+
 func TestRequestLogger_SilentHandlerIsLoggedAs200(t *testing.T) {
 	t.Parallel()
 

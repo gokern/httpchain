@@ -17,8 +17,9 @@ func AbortConnection(http.ResponseWriter, *http.Request) {
 }
 
 // Recovery is the panic barrier. A panic in the handler below it is reported
-// once through report, as an error carrying the panic value and its stack
-// (read it back with [panics.As]), and then answered by respond, which gets
+// once through report, as the [panics.Panic] carrying the value and its stack
+// (read it back with [panics.As]); the request is passed too, so the report can
+// name what it chooses of it (the method, say, without the path), and then answered by respond, which gets
 // the request so the answer can name its path.
 //
 // The report context is the request's, minus its cancellation, so a client
@@ -33,7 +34,7 @@ func AbortConnection(http.ResponseWriter, *http.Request) {
 //
 // A nil report or respond is [ErrInvalidConfig].
 func Recovery(
-	report func(ctx context.Context, err error),
+	report func(ctx context.Context, r *http.Request, err error),
 	respond http.Handler,
 ) (Middleware, error) {
 	if report == nil || respond == nil {
@@ -56,11 +57,7 @@ func Recovery(
 
 		// Captured here, while the panic is still unwinding.
 		failure := panics.Recover(recovered)
-		reportSafely(
-			context.WithoutCancel(r.Context()),
-			report,
-			fmt.Errorf("HTTP %s: %w", r.Method, failure),
-		)
+		reportSafely(context.WithoutCancel(r.Context()), report, r, failure)
 
 		if recorder.Committed() {
 			panic(http.ErrAbortHandler)
@@ -83,8 +80,13 @@ func Recovery(
 }
 
 // reportSafely keeps a failing reporter from replacing the response.
-func reportSafely(ctx context.Context, report func(context.Context, error), err error) {
+func reportSafely(
+	ctx context.Context,
+	report func(context.Context, *http.Request, error),
+	r *http.Request,
+	err error,
+) {
 	defer func() { _ = recover() }()
 
-	report(ctx, err)
+	report(ctx, r, err)
 }

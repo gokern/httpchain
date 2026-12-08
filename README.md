@@ -60,9 +60,10 @@ The order above is the intended one, outermost first:
    already carries the prefix is used as written.
    **`BodyLimit(n)`** caps request bodies with `http.MaxBytesHandler`; whoever
    reads the body meets the error and the service decides the answer.
-3. **`RequestLogger(logger)`** writes one access line per request after the
+3. **`RequestLogger(logger, opts...)`** writes one access line per request after the
    chain below has returned: method, path, first final status, bytes written
-   and duration, always at Info. Events carry the request context
+   and duration, at Info for every status unless `WithLevel` chooses the level
+   from the status. Events carry the request context
    (`zerolog.Event.Ctx`), so a hook on the logger can add trace identifiers.
    The field names are not stable before v1. The writer wrapper it uses is
    exported as `ResponseRecorder` for tests and for your own middleware.
@@ -76,7 +77,8 @@ The order above is the intended one, outermost first:
    budget can still publish its answer.
 6. **`Recovery(report, respond)`** is the panic barrier. A panic is reported
    once as an error carrying the value and the stack (read it with
-   `panics.As`) and answered by the `respond` handler, which gets the request. If the response is already
+   `panics.As`; the reporter also gets the request) and answered by the
+   `respond` handler, which gets the request too. If the response is already
    committed, the connection is aborted instead of writing a second body;
    `http.HandlerFunc(httpchain.AbortConnection)` is a `respond` that always
    aborts. `http.ErrAbortHandler`
