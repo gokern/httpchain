@@ -48,9 +48,9 @@ func TestIdentityHeaders(t *testing.T) {
 		},
 		{
 			name:    "a key that already carries the prefix passes through",
-			prefix:  "vilna-mgmt",
-			headers: map[string]string{"vilna-mgmt-Version": "2"},
-			want:    map[string]string{"Vilna-Mgmt-Version": "2"},
+			prefix:  "shop-admin",
+			headers: map[string]string{"shop-admin-Version": "2"},
+			want:    map[string]string{"Shop-Admin-Version": "2"},
 		},
 		{
 			name:    "prefix match ignores case",
