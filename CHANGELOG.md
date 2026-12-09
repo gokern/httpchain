@@ -5,6 +5,10 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## Unreleased
 
+### Fixed
+
+- `RequestLogger` records the method and path the request arrived with. A handler that rewrites the shared request or URL (a prefix-stripping router, say) no longer changes the access line.
+
 ### Changed
 
 - `Recovery` passes the request to the reporter: `func(ctx, r *http.Request, err error)`. The error is the `*panics.Panic` itself; it no longer carries the method in its text.
