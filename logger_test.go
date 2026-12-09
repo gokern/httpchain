@@ -136,6 +136,18 @@ func TestRequestLogger_WithLevelSeesTheImplicit200AndNilKeepsTheDefault(t *testi
 	assert.Contains(t, out.String(), `"level":"warn"`)
 }
 
+func TestRequestLogger_RecordsWhatArrivedNotWhatTheHandlerRewrote(t *testing.T) {
+	t.Parallel()
+
+	line := accessLine(t, func(_ http.ResponseWriter, r *http.Request) {
+		r.Method = http.MethodDelete
+		r.URL.Path = "/rewritten"
+	}, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/original", nil))
+
+	assert.Equal(t, http.MethodPost, line["method"])
+	assert.Equal(t, "/original", line["path"])
+}
+
 func TestRequestLogger_SilentHandlerIsLoggedAs200(t *testing.T) {
 	t.Parallel()
 
