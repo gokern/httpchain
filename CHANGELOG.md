@@ -15,6 +15,7 @@ versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- `KnownMethod`, which returns a standard HTTP method as it is and `_OTHER` for any other token, for metric labels, log fields and error reports.
 - `WithLevel`, a `RequestLogger` option that chooses the level of each access line from its status. The default stays Info for every status.
 - `Wrap` and the `Middleware` type.
 - `TraceContext`, `IdentityHeaders` and `BodyLimit`.
