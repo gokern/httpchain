@@ -8,12 +8,18 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/rs/zerolog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/gokern/httpchain"
+)
+
+const (
+	levelInfo = "info"
+	levelWarn = "warn"
 )
 
 type ctxKey struct{}
@@ -69,15 +75,50 @@ func TestRequestLogger_RecordsTheFinalOutcome(t *testing.T) {
 	assert.Equal(t, "trace-1", line["trace_id"], "the hook sees the request context")
 }
 
-func TestRequestLogger_ServerErrorsStayInfo(t *testing.T) {
+func TestRequestLogger_DefaultLevelPolicy(t *testing.T) {
 	t.Parallel()
 
-	line := accessLine(t, func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
+	for status, want := range map[int]string{
+		http.StatusOK:                  levelInfo,
+		http.StatusNotFound:            levelInfo,
+		http.StatusTooManyRequests:     levelInfo,
+		499:                            levelInfo,
+		http.StatusInternalServerError: levelWarn,
+		http.StatusServiceUnavailable:  levelWarn,
+		599:                            levelWarn,
+	} {
+		line := accessLine(t, func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+		}, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+
+		assert.Equal(t, want, line["level"], "status %d", status)
+		assert.InDelta(t, float64(status), line["status"], 0)
+	}
+}
+
+func TestRequestLogger_DurationIsMilliseconds(t *testing.T) {
+	t.Parallel()
+
+	line := accessLine(t, func(http.ResponseWriter, *http.Request) {
+		time.Sleep(25 * time.Millisecond)
 	}, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
 
-	assert.Equal(t, "info", line["level"])
-	assert.InDelta(t, float64(http.StatusInternalServerError), line["status"], 0)
+	duration, ok := line["duration"].(float64)
+	require.True(t, ok)
+	assert.GreaterOrEqual(t, duration, 25.0, "milliseconds: seconds would read 0.025")
+	assert.Less(t, duration, 5000.0)
+}
+
+func TestRequestLogger_MethodIsFromTheKnownSet(t *testing.T) {
+	t.Parallel()
+
+	line := accessLine(
+		t,
+		func(http.ResponseWriter, *http.Request) {},
+		httptest.NewRequestWithContext(t.Context(), "PWN-"+strings.Repeat("x", 40), "/", nil),
+	)
+
+	assert.Equal(t, "_OTHER", line["method"])
 }
 
 func TestRequestLogger_WithLevelChoosesPerStatus(t *testing.T) {
