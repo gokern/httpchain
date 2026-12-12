@@ -13,7 +13,7 @@ Initial release.
 - `TraceContext`, `IdentityHeaders` and `BodyLimit`.
 - `RequestLogger`, which writes one access line per request (method, path, first final status, bytes written, `duration` in milliseconds) and carries the request context so a logger hook can add trace identifiers. The method and path are read before the handler runs, so a handler that rewrites the shared request does not change the line. A 5xx status is logged at Warn and every other status at Info: an access line is a record, never an alert. The field names are not stable before v1.
 - `WithLevel`, a `RequestLogger` option that chooses the level of each access line from its status.
-- `KnownMethod`, which returns a standard HTTP method as it is and `_OTHER` for any other token, for metric labels, log fields and error reports. `RequestLogger` and `Admission` use it.
+- `KnownMethod`, which returns a standard HTTP method as it is and `_OTHER` for any other token, for metric labels, log fields and error reports. `RequestLogger` uses it, and `Admission` labels its instruments the same way.
 - The exported `ResponseRecorder` that `RequestLogger` and `Recovery` are built on.
 - `Admission` with the `http.server.active_requests` and `http.server.shed_requests` instruments.
 - `Budget` and `ResponseWriteMargin`.
