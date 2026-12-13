@@ -72,6 +72,7 @@ func TestRequestLogger_RecordsTheFinalOutcome(t *testing.T) {
 	assert.InDelta(t, float64(http.StatusTeapot), line["status"], 0)
 	assert.EqualValues(t, 5, line["bytes"])
 	assert.Contains(t, line, "duration")
+	assert.Equal(t, httpchain.AccessLineMessage, line["message"], "constant text groups the lines")
 	assert.Equal(t, "trace-1", line["trace_id"], "the hook sees the request context")
 }
 
