@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -187,4 +188,113 @@ func TestTypeOnlyErrors_SpanProviderIsTheWrappedOne(t *testing.T) {
 	}
 
 	require.Len(t, recorder.Ended(), 2)
+}
+
+func TestTypeOnlyErrors_ClientErrorsRecordNoException(t *testing.T) {
+	t.Parallel()
+
+	for _, scenario := range []struct {
+		name   string
+		status int
+		kept   bool
+	}{
+		{"bad request", 400, false},
+		{"unauthorized", 401, false},
+		{"not found", 404, false},
+		{"unprocessable", 422, false},
+		{"last client status", 499, false},
+		{"server error", 500, true},
+		{"service unavailable", 503, true},
+		{"success", 200, true},
+		{"no status written", 0, true},
+	} {
+		t.Run(scenario.name, func(t *testing.T) {
+			t.Parallel()
+
+			provider, recorder := recordingProvider()
+			_, span := httpchain.TypeOnlyErrors(provider).Tracer("t").Start(t.Context(), "op")
+
+			span.RecordError(errors.New(sentinel))
+
+			if scenario.status != 0 {
+				span.SetAttributes(attribute.Int("http.response.status_code", scenario.status))
+			}
+
+			span.End()
+
+			spans := recorder.Ended()
+			require.Len(t, spans, 1)
+
+			if scenario.kept {
+				assert.Len(t, spans[0].Events(), 1)
+			} else {
+				assert.Empty(t, spans[0].Events(), "a client error is not an exception")
+			}
+
+			assert.Equal(t, codes.Unset, spans[0].Status().Code)
+		})
+	}
+}
+
+func TestTypeOnlyErrors_ClientErrorKeepsOtherEventsAndStatus(t *testing.T) {
+	t.Parallel()
+
+	provider, recorder := recordingProvider()
+	_, span := httpchain.TypeOnlyErrors(provider).Tracer("t").Start(t.Context(), "op")
+
+	span.AddEvent("custom")
+	span.RecordError(errors.New(sentinel))
+	span.SetStatus(codes.Error, "kept")
+	span.SetAttributes(attribute.Int("http.response.status_code", 400))
+	span.End()
+
+	spans := recorder.Ended()
+	require.Len(t, spans, 1)
+	require.Len(t, spans[0].Events(), 1)
+	assert.Equal(t, "custom", spans[0].Events()[0].Name)
+	assert.Equal(
+		t,
+		codes.Error,
+		spans[0].Status().Code,
+		"the span's own status is the caller's to set",
+	)
+}
+
+func TestTypeOnlyErrors_LastStatedStatusDecides(t *testing.T) {
+	t.Parallel()
+
+	provider, recorder := recordingProvider()
+	_, span := httpchain.TypeOnlyErrors(provider).Tracer("t").Start(t.Context(), "op")
+
+	span.RecordError(errors.New(sentinel))
+	span.SetAttributes(attribute.Int("http.response.status_code", 404))
+	span.SetAttributes(attribute.Int("http.response.status_code", 500))
+	span.End()
+
+	require.Len(t, recorder.Ended()[0].Events(), 1)
+}
+
+func TestTypeOnlyErrors_HeldExceptionKeepsItsTime(t *testing.T) {
+	t.Parallel()
+
+	provider, recorder := recordingProvider()
+	_, span := httpchain.TypeOnlyErrors(provider).Tracer("t").Start(t.Context(), "op")
+
+	before := time.Now()
+
+	span.RecordError(errors.New(sentinel))
+
+	recorded := time.Now()
+
+	time.Sleep(5 * time.Millisecond)
+	span.End()
+
+	events := recorder.Ended()[0].Events()
+	require.Len(t, events, 1)
+	assert.False(t, events[0].Time.Before(before))
+	assert.False(
+		t,
+		events[0].Time.After(recorded),
+		"the event carries the time of the failure, not of the span's end",
+	)
 }

@@ -3,6 +3,12 @@
 Notable changes to `httpchain`. Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Changed
+
+- `TypeOnlyErrors` records no exception event on a span that ends with a 4xx `http.response.status_code`. A generated server calls `RecordError` for every request it refuses, and a trace backend turns each exception event into an error record, so a caller's mistake (a malformed body, an unknown credential) raised an alert in the service that answered it correctly. The events are held until `End`; a 5xx, a 2xx and a span with no status keep them, and the span's own status is not touched.
+
 ## 0.1.0 — 2026-12-12
 
 Initial release.

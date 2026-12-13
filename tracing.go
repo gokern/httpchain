@@ -2,7 +2,10 @@ package httpchain
 
 import (
 	"context"
+	"net/http"
 	"reflect"
+	"sync"
+	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
@@ -12,6 +15,9 @@ import (
 // withheldErrorText is the exception message [TypeOnlyErrors] records in place
 // of an error's text.
 const withheldErrorText = "error text withheld"
+
+// statusCodeKey is the span attribute that carries the HTTP response status.
+const statusCodeKey = attribute.Key("http.response.status_code")
 
 // TypeOnlyErrors wraps a tracer provider so that the spans of its tracers record
 // the type of an error and never its text.
@@ -30,6 +36,17 @@ const withheldErrorText = "error text withheld"
 // kept; a stack trace is not recorded. Everything else is passed through
 // unchanged: the span status and its description (a caller must keep it fixed),
 // attributes, events and links. A nil error records nothing, as in the SDK.
+//
+// A span whose response was a client error records no exception at all. A
+// generated server calls RecordError for every request it refuses, a malformed
+// body or an unknown credential among them, and a trace backend turns each
+// exception event into an error log record, so a caller's mistake would page
+// the service that answered it correctly. The wrapper holds the events until the
+// span ends and drops them when the span's http.response.status_code attribute
+// is a 4xx; any other status, and a span that never states one, keeps them. The
+// status is the one the server already writes, so no middleware has to feed it.
+// The span's own status is not touched: a generated server leaves it unset for
+// a 4xx and sets Error from 500.
 //
 // The wrapper also replaces the span stored in the context returned by Start, so
 // code that reaches the span through [trace.SpanFromContext] is covered too.
@@ -73,7 +90,13 @@ func (t *typeOnlyTracer) Start(
 	opts ...trace.SpanStartOption,
 ) (context.Context, trace.Span) {
 	ctx, span := t.inner.Start(ctx, name, opts...)
-	wrapped := &typeOnlySpan{Span: span, provider: t.provider}
+	wrapped := &typeOnlySpan{
+		Span:     span,
+		provider: t.provider,
+		mu:       sync.Mutex{},
+		status:   0,
+		pending:  nil,
+	}
 
 	return trace.ContextWithSpan(ctx, wrapped), wrapped
 }
@@ -82,6 +105,16 @@ type typeOnlySpan struct {
 	trace.Span
 
 	provider trace.TracerProvider
+
+	mu      sync.Mutex
+	status  int
+	pending []pendingException
+}
+
+// pendingException is an exception event held until the span ends.
+type pendingException struct {
+	at    time.Time
+	attrs []attribute.KeyValue
 }
 
 // TracerProvider returns the wrapping provider, not the wrapped one, so a
@@ -104,12 +137,49 @@ func (s *typeOnlySpan) RecordError(err error, opts ...trace.EventOption) {
 		attribute.String("exception.message", withheldErrorText),
 	}, config.Attributes()...)
 
-	eventOpts := []trace.EventOption{trace.WithAttributes(attrs...)}
-	if ts := config.Timestamp(); !ts.IsZero() {
-		eventOpts = append(eventOpts, trace.WithTimestamp(ts))
+	stamp := config.Timestamp()
+	if stamp.IsZero() {
+		stamp = time.Now()
 	}
 
-	s.AddEvent("exception", eventOpts...)
+	s.mu.Lock()
+	s.pending = append(s.pending, pendingException{at: stamp, attrs: attrs})
+	s.mu.Unlock()
+}
+
+// SetAttributes passes the attributes on and remembers the response status
+// among them, the last one stated.
+func (s *typeOnlySpan) SetAttributes(attrs ...attribute.KeyValue) {
+	for _, attr := range attrs {
+		if attr.Key == statusCodeKey && attr.Value.Type() == attribute.INT64 {
+			s.mu.Lock()
+			s.status = int(attr.Value.AsInt64())
+			s.mu.Unlock()
+		}
+	}
+
+	s.Span.SetAttributes(attrs...)
+}
+
+// End writes the held exceptions unless the span answered a client error, then
+// ends the span.
+func (s *typeOnlySpan) End(opts ...trace.SpanEndOption) {
+	s.mu.Lock()
+	pending, status := s.pending, s.status
+	s.pending = nil
+	s.mu.Unlock()
+
+	if status < http.StatusBadRequest || status >= http.StatusInternalServerError {
+		for _, event := range pending {
+			s.AddEvent(
+				"exception",
+				trace.WithAttributes(event.attrs...),
+				trace.WithTimestamp(event.at),
+			)
+		}
+	}
+
+	s.Span.End(opts...)
 }
 
 // errorType names the type of err the way the OpenTelemetry SDK does for
